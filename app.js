@@ -17,9 +17,9 @@ const S = [
   ['manos','Retirar esmalte semipermanente','Cortar, limar y retirar esmalte.','15 min',8,'retirar quitar semipermanente esmalte'],
   ['manos','Retirar uñas artificiales','Cortar, limar y retirar esmalte.','25 min',14,'retirar quitar artificiales'],
   // Pies
-  ['pies','Pedicura semipermanente','Cortar, limar, retirar cutículas, suavizar talones, exfoliante y esmaltado semipermanente.','45 min',27,'pedicura pies semipermanente verano sandalias talones color'],
-  ['pies','Pedicura con esmalte tradicional','Cortar, limar, suavizar talones, retirar cutículas, esmaltado clásico y exfoliar.','30 min',18,'pedicura pies esmalte talones'],
-  ['pies','Pedicura sencilla','Cortar, limar, suavizar talones, retirar cutículas y exfoliar. No incluye esmaltado.','20 min',14,'pedicura pies talones duros asperezas sin esmalte'],
+  ['pies','Pedicura semipermanente','Cortar, limar, retirar cutículas, suavizar talones, exfoliante y esmaltado semipermanente.','45 min',27,'pedicura pies semipermanente verano sandalias talones color secos'],
+  ['pies','Pedicura con esmalte tradicional','Cortar, limar, suavizar talones, retirar cutículas, esmaltado clásico y exfoliar.','30 min',18,'pedicura pies esmalte talones secos'],
+  ['pies','Pedicura sencilla','Cortar, limar, suavizar talones, retirar cutículas y exfoliar. No incluye esmaltado.','20 min',14,'pedicura pies talones duros asperezas secos sin esmalte'],
   ['pies','Pedicura infantil, sin esmalte (3 a 10 años)','','20 min',10,'niños niña infantil pedicura pies'],
   ['pies','Decoración francesa','','10 min',4,'francesa pies decoración'],
   // Mirada
@@ -84,6 +84,37 @@ const GRUPO = {manos:'Manos', pies:'Pies', mirada:'Cejas y pestañas', piel:'Fac
 
 const eur = n => n.toLocaleString('es-ES') + ' €';
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+// Buscador: entiende frases enteras ("tengo manchas en la cara")
+const VACIAS = new Set(('a al algo algun alguna ahi ahora aqui asi aun aunque ayuda ayudar ayudas bastante bien buenas buenos busco cada casi como con cosa creo cual cuando cuanto cuesta da dan dar darle de deja del demasiado desde dia dias donde dos e el ella en entre era es esa ese eso esta estan estar estas este esto estos estoy final fue gracias gusta gustaria ha haber hace hacer hacerme hacia han hasta hay haces he hecho hola hoy igual ir la las le les lo los mal mas me mejor mejorar menos mi mia mio mis mes mismo mucha muchas mucho muchos muy nada necesito ni no noto nos nota notan nunca o os otra otro para parece pero poco poca por porque pone ponen precio problema problemas pues puede puedes puedo que quiero quisiera quitar quitarme quitarse rato recomiendas salen sale salido se ser servicio si siempre siento sin sobre solo son soy su sus tal tambien tan tanto te tengo tenia tener ti tiene tienes todo todos toda todas tratamiento tratamientos tu tus un una uno va vale van veo ver ves vez voy y ya yo').split(' '));
+// Dicen dónde, no qué: acotan si pueden, pero no dejan la búsqueda a cero
+const ZONAS = new Set(['cara','rostro','cuerpo','piel','espalda','pierna','piernas','mano','manos','pie','pies']);
+const ZONA_DE = {piel:'cara rostro', cuerpo:'cuerpo', manos:'manos', pies:'pies', masajes:'duele duelen dolor cargada cuerpo'};
+const VELLO_CARA = ['Cejas o entrecejo','Labio','Mentón','Patillas','Contorno facial'];
+// Raíz sencilla: manchas/mancha, rompe/rompen, cansadas/cansado
+const raiz = w => { if (w.length > 4) w = w.replace(/(s|n)$/, ''); return w.length > 4 ? w.replace(/[aeo]$/, '') : w; };
+const encaja = (k, w) => { const x = raiz(w); return (' ' + k).includes(' ' + x) || (x.length > 5 && k.includes(x)); };
+
+function entiende(q){
+  // La ñ se mira antes de quitar acentos: "una" no es "uña"
+  const tokens = q.toLowerCase().normalize('NFC').split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+  let ps = [...new Set(tokens.filter(w => w.includes('ñ') || !VACIAS.has(norm(w))))];
+  if (ps.length > 1) ps = ps.filter(w => w !== 'unas');
+  ps = ps.map(norm).filter(w => w.length > 2);
+  const filas = $$('[data-grupo] .fila');
+  // A medio escribir ("ten…" de "tengo") todavía no cuenta
+  const ult = ps[ps.length - 1];
+  if (ult && /\p{L}$/u.test(q) && !filas.some(f => encaja(f.dataset.k, ult)) && [...VACIAS].some(v => v.startsWith(ult))) ps.pop();
+  if (!ps.length) return {hay: false, ok: () => true};
+  const conocidas = ps.filter(w => filas.some(f => encaja(f.dataset.k, w)));
+  const todas = ws => f => ws.every(w => encaja(f.dataset.k, w));
+  if (!conocidas.length) return {hay: true, ok: () => false};
+  if (filas.some(todas(conocidas))) return {hay: true, ok: todas(conocidas), aprox: conocidas.length < ps.length};
+  // Nada lo cumple todo: manda lo que preocupa, no la zona
+  const claves = conocidas.filter(w => !ZONAS.has(w)), ws = claves.length ? claves : conocidas;
+  const puntos = f => ws.filter(w => encaja(f.dataset.k, w)).length;
+  const max = Math.max(...filas.map(puntos));
+  return {hay: true, ok: f => puntos(f) === max, aprox: true};
+}
 const $ = (s, c = document) => c.querySelector(s);
 const $$ = (s, c = document) => [...c.querySelectorAll(s)];
 const quieto = matchMedia('(prefers-reduced-motion: reduce)');
@@ -95,7 +126,7 @@ function render(){
     S.filter(s => s[0] === g.dataset.grupo).forEach(s => {
       const li = document.createElement('li');
       li.className = 'fila';
-      li.dataset.k = norm(s[1] + ' ' + s[2] + ' ' + s[5]);
+      li.dataset.k = norm(s[1] + ' ' + s[2] + ' ' + s[5] + ' ' + (ZONA_DE[s[0]] || ''));
       li.dataset.nombre = s[1];
       li.style.setProperty('--n', ul.children.length);
       li.innerHTML = `<button type="button" class="fila-boton" aria-expanded="false"><span class="fila-txt"><span class="fila-nom">${s[1]}</span><span class="fila-marca">Por aquí empezaría</span></span><span class="fila-dur">${s[3]}</span><span class="fila-pre">${s[6] ? 'desde ' : ''}${eur(s[4])}</span><span class="fila-mas" aria-hidden="true"></span></button><div class="fila-abre"><div>${s[2] ? `<p>${s[2]}</p>` : ''}<a class="subrayado" href="${BOOKSY}" rel="noopener">Pedir esta cita en Booksy →</a></div></div>`;
@@ -107,7 +138,7 @@ function render(){
   D.forEach(d => {
     const tr = document.createElement('tr');
     tr.className = 'fila';
-    tr.dataset.k = norm('depilacion depilar vello pelo laser cera hilo para siempre ' + d[0]);
+    tr.dataset.k = norm('depilacion depilar vello pelo laser cera hilo para siempre ' + d[0] + (VELLO_CARA.includes(d[0]) ? ' cara rostro' : ''));
     tr.innerHTML = `<th scope="row">${d[0]}</th><td>${d[3] ? eur(d[3]) : no}</td><td>${d[1] ? eur(d[1]) : no}</td><td>${eur(d[2])}</td>`;
     tb.appendChild(tr);
   });
@@ -136,13 +167,15 @@ function elige(id, sinAnim){
 
 // Filtra la carta. Con soloContar no toca la página.
 function filtrar(q, sugerencia, soloContar, todos){
-  const t = norm(q.trim());
-  const palabras = t.split(/\s+/).filter(w => w.length > 2);
+  const limpia = x => norm(x).replace(/[^a-z0-9]+/g, ' ').trim();
+  const g = G.find(g => limpia(g.t) === limpia(q)); // una de las frases, escrita a mano
+  if (g && !sugerencia) sugerencia = g.s;
+  const {hay, ok: vale, aprox} = entiende(g ? g.q : q);
   let total = 0; const grupos = [];
   $$('[data-grupo]').forEach(g => {
     let n = 0;
     $$('.fila', g).forEach(f => {
-      const ok = !palabras.length || palabras.every(w => f.dataset.k.includes(w)) || (palabras.length > 1 && f.dataset.k.includes(t));
+      const ok = vale(f);
       if (!soloContar) {
         if (ok && f.hidden) { f.classList.remove('entra'); void f.offsetWidth; f.classList.add('entra'); }
         f.hidden = !ok;
@@ -151,17 +184,17 @@ function filtrar(q, sugerencia, soloContar, todos){
       if (ok) n++;
     });
     if (!soloContar) g.hidden = n === 0;
-    if (n && palabras.length) grupos.push(g.dataset.grupo);
+    if (n && hay) grupos.push(g.dataset.grupo);
     total += n;
   });
   if (soloContar) return {total, grupos};
   const carta = $('#carta');
-  carta.dataset.modo = palabras.length ? 'busca' : 'grupo';
-  if (!palabras.length) elige(carta.dataset.activo || 'piel', true);
+  carta.dataset.modo = hay ? 'busca' : 'grupo';
+  if (!hay) elige(carta.dataset.activo || 'piel', true);
   const r = $('.resultado');
-  r.textContent = palabras.length ? (total ? `${total} ${total === 1 ? 'servicio encaja' : 'servicios encajan'} con «${q.trim()}»` : `Con «${q.trim()}» no encuentro nada. Prueba con otra palabra o pregúntame en Booksy.`) : '';
-  $('.ver-todo').hidden = !palabras.length;
-  $('.limpiar').hidden = !palabras.length;
+  r.textContent = hay ? (total ? aprox ? `Lo más parecido a «${q.trim()}»: ${total} ${total === 1 ? 'servicio' : 'servicios'}` : `${total} ${total === 1 ? 'servicio encaja' : 'servicios encajan'} con «${q.trim()}»` : `Con «${q.trim()}» no encuentro nada. Prueba con otra palabra o pregúntame en Booksy.`) : '';
+  $('.ver-todo').hidden = !hay;
+  $('.limpiar').hidden = !q.trim();
   return {total, grupos};
 }
 
