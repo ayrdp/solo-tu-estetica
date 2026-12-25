@@ -230,6 +230,9 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   ind.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; if ($('#carta').dataset.modo === 'busca') { $('#busca').value = ''; cerrarFrases(); filtrar(''); } elige(b.dataset.g); });
   $('#carta').dataset.modo = 'grupo'; elige('piel', true);
+  // Enlace directo a un grupo desde otra página: index.html#cuerpo
+  const destino = location.hash && $('#carta [data-grupo]' + location.hash);
+  if (destino) { elige(destino.dataset.grupo, true); requestAnimationFrame(() => $('#carta').scrollIntoView({behavior: 'instant'})); }
   $('#carta').addEventListener('click', e => {
     const b = e.target.closest('.fila-boton'); if (!b) return;
     const abierta = b.getAttribute('aria-expanded') === 'true';
